@@ -8,7 +8,7 @@
    '(cape clang-format company consult corfu diredfl dockerfile-mode
           go-mode jenkinsfile-mode jinja2-mode magit marginalia
           markdown-mode mood-line move-text multiple-cursors orderless
-          rpm-spec-mode rust-mode simpleclip vertico web-mode
+          rpm-spec-mode rust-mode simpleclip ts vertico web-mode
           yaml-mode)))
 (custom-set-faces
  ;; custom-set-faces was added by Custom.
