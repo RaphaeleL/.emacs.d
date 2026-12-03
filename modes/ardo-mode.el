@@ -11,7 +11,7 @@
 
 ;; A major mode for Ardo (*.ao) source files.  It provides font-lock
 ;; highlighting for the whole lexical surface (directives, keywords,
-;; builtin and capitalized type names, function names, `const' constants,
+;; builtin and capitalized type names, function names, `NAME ::' constants,
 ;; strings, character literals, numbers), correct handling of nestable
 ;; `/* ... */' block comments (plus `//' line comments and `/** ... */'
 ;; documentation comments), imenu entries, and `beginning-of-defun' /
@@ -123,7 +123,7 @@ the comment face; `/** ... */' comments use `font-lock-doc-face'."
     font-lock-string-face)))
 
 (defconst ardo-mode--defun-regexp
-  "^\\s-*\\(?:pub\\s-+\\)?\\(?:\\(?:function\\|struct\\|enum\\|const\\|#extern\\)\\_>\\|[[:alnum:]_.<>, ]+\\s-*::\\)"
+  "^\\s-*\\(?:pub\\s-+\\)?\\(?:\\(?:fn\\|struct\\|enum\\|#extern\\)\\_>\\|[[:alnum:]_.<>, ]+\\s-*::\\)"
   "Regexp matching the start of a top-level Ardo definition.")
 
 (defun ardo-beginning-of-defun (&optional arg)
@@ -156,10 +156,10 @@ With ARG, do it that many times; negative ARG moves forward."
       (setq arg 0))))
 
 (defconst ardo-mode-font-lock-keywords
-  (let* ((kw (regexp-opt '("and" "as" "break" "case" "continue" "default"
-                           "defer" "deinit" "else" "enum" "fails" "func" "function" "for" "if"
+  (let* ((kw (regexp-opt '("and" "as" "break" "case" "continue" "default" "goto"
+                           "defer" "deinit" "else" "enum" "fails" "fn" "for" "if"
                            "in" "is" "match" "not" "or" "pub" "return"
-                           "struct" "const" "then" "to" "until" "while" "using" "union" "var" "xx" "try")
+                           "struct" "then" "to" "until" "while" "using" "union" "var" "xx" "try")
                          'symbols))
          (reserved (regexp-opt '("async" "await" "class" "impl"
                                  "module" "nil" "trait" "use"
@@ -187,7 +187,7 @@ With ARG, do it that many times; negative ARG moves forward."
          ;; Capitalized identifiers that are not SCREAMING_CASE:
          ;; `Shape', `List', `Point2D', and single-letter type params `T'.
          (user-types "\\_<[[:upper:]]\\(?:\\|[[:alnum:]_]*[[:lower:]][[:alnum:]_]*\\)\\_>")
-         ;; SCREAMING_CASE names: by convention `const' constants.
+         ;; SCREAMING_CASE names: by convention constants.
          (constants "\\_<[[:upper:]][[:upper:]_0-9]\\{1,\\}\\_>")
          (number-face (if (facep 'font-lock-number-face)
                           'font-lock-number-face
@@ -205,12 +205,10 @@ With ARG, do it that many times; negative ARG moves forward."
       ("\\(?:[:(,][ \t]*\\)\\(\\.\\.\\)[^.]" 1 font-lock-keyword-face)
       ;; Loop labels: `'outer for ...', `break 'outer;'.
       ("'[[:alpha:]_][[:alnum:]_]*\\_>\\(?:[^']\\|$\\)" 0 font-lock-constant-face)
-      ;; `const NAME' — compile-time constants.
-      ("\\_<const\\s-+\\([[:word:]]+\\)" 1 font-lock-constant-face)
       ;; `fn name'.
-      ("\\_<function\\s-+\\([[:word:]]+\\)" 1 font-lock-function-name-face)
-      ;; `name :: func(...)' / `name :: #on Type func(...)' (ADR-210, ADR-215).
-      ("\\_<\\([[:word:]]+\\)\\s-*::\\s-*\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*\\(?:[[:word:].<>, ]*\\s-+\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*\\)?func\\_>" 1 font-lock-function-name-face)
+      ("\\_<fn\\s-+\\([[:word:]]+\\)" 1 font-lock-function-name-face)
+      ;; `name :: fn(...)' / `name :: #on Type fn(...)' (ADR-210, ADR-215).
+      ("\\_<\\([[:word:]]+\\)\\s-*::\\s-*\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*\\(?:[[:word:].<>, ]*\\s-+\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*\\)?fn\\_>" 1 font-lock-function-name-face)
       ;; Booleans.
       ("\\_<\\(?:true\\|false\\)\\_>" 0 font-lock-constant-face)
       (,constants 0 font-lock-constant-face)
@@ -276,9 +274,9 @@ With ARG, do it that many times; negative ARG moves forward."
   (setq-local comment-end "")
   (setq-local comment-start-skip "//+\\s-*")
   (setq-local imenu-generic-expression
-              '(("Functions" "\\_<function\\s-+\\([[:word:]]+\\)" 1)
-                ("Types" "\\_<\\(?:struct\\|enum\\)\\s-+\\([[:word:]]+\\)" 1)
-                ("Constants" "const\\s-+\\([[:word:]]+\\)" 1)))
+              '(("Functions" "^\\s-*\\(?:pub\\s-+\\)?\\([[:word:]]+\\)\\s-*::\\s-*\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*fn\\_>" 1)
+                ("Types" "^\\s-*\\(?:pub\\s-+\\)?\\([[:word:]]+\\)\\s-*::\\s-*\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*\\(?:struct\\|enum\\)\\_>" 1)
+                ("Constants" "^\\s-*\\(?:pub\\s-+\\)?\\([[:upper:]_][[:upper:][:digit:]_]*\\)\\s-*::" 1)))
   (setq-local imenu-case-fold-search nil)
   (setq-local beginning-of-defun-function #'ardo-beginning-of-defun)
   (setq-local end-of-defun-function #'ardo-end-of-defun))
