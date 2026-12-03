@@ -5,7 +5,7 @@
 
 ;; Look and Feel
 ;(lr/use-font "Comic Code-16")
-(lr/theme 'lr_gruberdarker)
+(lr/theme 'grubernight)
 (global-whitespace-mode 0)
 (mood-line-mode 1)
 (lr/disable-vertico)

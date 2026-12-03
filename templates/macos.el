@@ -10,7 +10,7 @@
 ;; (set-fringe-mode '(8 . 8))
 (lr/line-off)
 (lr/use-font "Iosevka-16")
-(lr/theme 'lr_gruberdarker)
+(lr/theme 'grubernight)
 (set-fringe-mode 0)
 ;; (lr/line-relative)
 
