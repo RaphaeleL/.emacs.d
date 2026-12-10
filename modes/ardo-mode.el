@@ -178,7 +178,7 @@ With ARG, do it that many times; negative ARG moves forward."
          ;; Exactly the directives the lexer knows.
          (directives (concat "#" (regexp-opt '("import" "load" "library" "c_import" "assert" "all"
                                                "char" "repeat" "type" "cast" "ignore" "error"
-                                               "go" "run" "unsafe" "call" "borrow" "maybe" "copy" "on" "extern"
+                                               "go" "run" "unsafe" "scope" "call" "borrow" "maybe" "copy" "on" "extern"
                                                "c_callback" "export" "decorate" "require"
                                                "deprecated" "no_trace" "inline" "noinline" "cold" "pre" "post" "likely" "unlikely" "thread_local" "fields" "autoinit" "no_eq" "value" "flags" "embed" "quote" "insert" "todo" "unreachable" "here" "packed" "align" "key"
                                                "bits" "if" "target" "empty")
@@ -201,14 +201,19 @@ With ARG, do it that many times; negative ARG moves forward."
       ("\\_<error\\_>" 0 font-lock-warning-face)
       ("\\_<\\(?:null\\|none\\)\\_>" 0 font-lock-constant-face)
       ("\\_<\\(?:self\\|it\\)\\_>" 0 font-lock-variable-name-face)
-      ;; Variadics (ADR-207): `xs: ..int', `args: ..', `f(..xs)'.
+      ;; Variadics: `xs: ..int', `args: ..', `f(..xs)'.
       ("\\(?:[:(,][ \t]*\\)\\(\\.\\.\\)[^.]" 1 font-lock-keyword-face)
       ;; Loop labels: `'outer for ...', `break 'outer;'.
       ("'[[:alpha:]_][[:alnum:]_]*\\_>\\(?:[^']\\|$\\)" 0 font-lock-constant-face)
       ;; `fn name'.
       ("\\_<fn\\s-+\\([[:word:]]+\\)" 1 font-lock-function-name-face)
-      ;; `name :: fn(...)' / `name :: #on Type fn(...)' (ADR-210, ADR-215).
+      ;; `name :: fn(...)' / `name :: #on Type fn(...)'.
       ("\\_<\\([[:word:]]+\\)\\s-*::\\s-*\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*\\(?:[[:word:].<>, ]*\\s-+\\(?:#[[:word:]]+\\(?:([^)]*)\\)?\\s-+\\)*\\)?fn\\_>" 1 font-lock-function-name-face)
+      ;; `name :: (a: T) R', `main :: ()', `len :: #on List<T> () int',
+      ;; `max :: <T>(a: T, b: T) T': the parameters are empty or hold a
+      ;; `:', so the constant `X :: (1 + 2)' is not a function.
+      ("^[ \t]*\\(?:pub[ \t]+\\)?\\([[:alpha:]_][[:alnum:]_]*\\)[ \t]*::[ \t]*\\(?:#[[:alpha:]_]+\\(?:([^)]*)\\)?\\(?:[ \t]+[[:upper:]][[:alnum:]_<>, ]*\\)?[ \t]*\\)*\\(?:<[^>]*>[ \t]*\\)?(\\(?:[ \t]*)\\|[^()]*:\\)"
+       1 font-lock-function-name-face)
       ;; Booleans.
       ("\\_<\\(?:true\\|false\\)\\_>" 0 font-lock-constant-face)
       (,constants 0 font-lock-constant-face)
@@ -238,27 +243,87 @@ With ARG, do it that many times; negative ARG moves forward."
       (if (string-empty-p (string-trim-right (thing-at-point 'line t))) nil
         (cons (thing-at-point 'line t) (current-indentation))))))
 
+(defconst ardo--function-header-re
+  (concat "^[ \t]*\\(pub[ \t]+\\)?[A-Za-z_][A-Za-z0-9_]*[ \t]*::[ \t]*"
+          ;; markers: `#on Type`, `#unsafe`, ...
+          "\\(#[a-z_]+\\([ \t]+[A-Z][A-Za-z0-9_<>, ]*\\)?[ \t]*\\)*"
+          ;; type parameters, then the parameter list (one level of
+          ;; parentheses inside, for `fn(int)` types)
+          "\\(<[^>]*>[ \t]*\\)?\\(([^()]*\\(([^()]*)[^()]*\\)*)\\)"
+          ;; the result types, nothing else: no `(`, `=` or `then`
+          "\\([ \t]*:?[ \t]*[][A-Za-z0-9_<>,.?*# \t]*\\)$")
+  "A function declaration whose body starts on the next line.")
+
+(defun ardo--opens-block-p (line)
+  "Whether LINE is a header whose block is indented below it."
+  (let ((l (string-trim-right (replace-regexp-in-string "[ \t]*//.*$" "" line))))
+    (cond
+     ((string-match-p "\\_<then[ \t]+[^ \t]" l) nil)
+     ((string-match-p "\\(\\_<then\\|\\_<else\\|::\\)$" l) t)
+     ((string-match-p "\\_<else[ \t]*([ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*)$" l) t)
+     ((string-match-p "^[ \t]*\\('[A-Za-z_][A-Za-z0-9_]*[ \t]+\\)?\\(if\\|else\\|for\\|while\\|match\\|defer\\|try\\|#if\\|#scope\\|#unsafe\\|#run\\|compile_time\\)\\_>" l) t)
+     ;; A function header without a body on its line: `main :: ()`,
+     ;; `area :: (s: Shape) long`, `len :: #on List<T> () int, Error`.
+     ((and (string-match ardo--function-header-re l)
+           ;; parameters are `name: T`: `X :: (1 + 2)` is a constant
+           (let ((params (match-string 5 l)))
+             (or (string-match-p "^([ \t]*)$" params) (string-match-p ":" params))))
+      t)
+     ((string-match-p "\\_<\\(struct\\|enum\\|union\\)\\(<[^>]*>\\)?\\(:[ \t]*[A-Za-z0-9_]+\\)?$" l) t)
+     ((and (string-match-p "::.*\\_<fn\\_>" l) (not (string-match-p "#extern" l))) t)
+     ((string-match-p "\\([([{,]\\|[-+*/%=<>|&^]\\|\\_<and\\|\\_<or\\)$" l) t))))
+
 (defun ardo--desired-indentation ()
+  "One level deeper after a block header or an unfinished line, else as the line before."
   (let ((prev (ardo--previous-non-empty-line)))
     (if (not prev) (current-indentation)
-      (let ((indent-len 4)
-            (cur-line (string-trim-right (thing-at-point 'line t)))
-            (prev-line (string-trim-right (car prev)))
-            (prev-indent (cdr prev)))
-        (cond
-         ((string-match-p "^\\s-*match\\s-*(.+)" prev-line) prev-indent)
-         ((and (string-suffix-p "{" prev-line) (string-prefix-p "}" (string-trim-left cur-line))) prev-indent)
-         ((string-suffix-p "{" prev-line) (+ prev-indent indent-len))
-         ((string-prefix-p "}" (string-trim-left cur-line)) (max (- prev-indent indent-len) 0))
-         ((string-suffix-p ":" prev-line) (if (string-suffix-p ":" cur-line) prev-indent (+ prev-indent indent-len)))
-         ((string-suffix-p ":" cur-line) (max (- prev-indent indent-len) 0))
-         (t prev-indent))))))
+      (if (ardo--opens-block-p (car prev)) (+ (cdr prev) 4) (cdr prev)))))
+
+(defun ardo--indent-levels ()
+  "The indentations the current line may have, deepest first: the computed
+one, then every enclosing level down to column 0 (like `python-mode')."
+  (let ((desired (ardo--desired-indentation)) (levels nil))
+    (let ((i (- desired (% desired 4))))
+      (while (>= i 0) (push i levels) (setq i (- i 4))))
+    (delete-dups (cons desired (nreverse levels)))))
 
 (defun ardo-indent-line ()
+  "Indent the current line. On a line already at a valid level, TAB moves it
+one level back, through every enclosing level and around to the deepest one."
   (interactive)
   (when (not (bobp))
-    (let* ((desired-indentation (ardo--desired-indentation)) (n (max (- (current-column) (current-indentation)) 0)))
-      (indent-line-to desired-indentation) (forward-char n))))
+    (let* ((levels (ardo--indent-levels))
+           (cur (current-indentation))
+           (n (max (- (current-column) cur) 0))
+           (target (if (and (memq this-command '(indent-for-tab-command ardo-indent-line))
+                            (memq cur levels))
+                       (or (cadr (memq cur levels)) (car levels))
+                     (car levels))))
+      (indent-line-to target) (forward-char n))))
+
+(defun ardo-dedent-line-backspace (arg)
+  "In the leading whitespace of a line, delete one indentation level;
+elsewhere delete ARG characters backwards."
+  (interactive "*p")
+  (if (and (= arg 1) (not (bolp)) (not (use-region-p))
+           (<= (current-column) (current-indentation)))
+      (let ((col (current-indentation)))
+        (indent-line-to (* 4 (/ (1- col) 4))))
+    (backward-delete-char-untabify arg)))
+
+(defvar ardo-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "DEL") #'ardo-dedent-line-backspace)
+    (define-key map (kbd "<backtab>") #'ardo-dedent-line)
+    map)
+  "Keymap for `ardo-mode'.")
+
+(defun ardo-dedent-line ()
+  "Move the current line one indentation level back."
+  (interactive)
+  (let ((n (max (- (current-column) (current-indentation)) 0)))
+    (indent-line-to (max 0 (* 4 (/ (1- (max 1 (current-indentation))) 4))))
+    (forward-char n)))
 
 ;;;###autoload
 (define-derived-mode ardo-mode prog-mode "Ardo"
@@ -284,7 +349,7 @@ With ARG, do it that many times; negative ARG moves forward."
 ;;;###autoload
 (add-to-list 'auto-mode-alist '("\\.ao\\'" . ardo-mode))
 
-;; Language server: `ardo --lsp' (see docs/guide/01_start.md).  Eglot (built into
+;; Language server: `ardo --lsp'.  Eglot (built into
 ;; Emacs 29) and lsp-mode both know it once loaded; start it with `M-x eglot'
 ;; or `M-x lsp', or add `eglot-ensure' to `ardo-mode-hook'.
 (defcustom ardo-lsp-command '("ardo" "--lsp")
