@@ -3,7 +3,7 @@
 ; (set-face-attribute 'default nil :height 160)
 (global-set-key (kbd "<escape>") 'keyboard-escape-quit)
 (with-eval-after-load 'dired (define-key dired-mode-map (kbd "N") 'dired-create-empty-file))
-;; (add-to-list 'custom-theme-load-path (expand-file-name "emacs-themes/enhanced" user-emacs-directory))
+(add-to-list 'custom-theme-load-path (expand-file-name "emacs-themes/collection" user-emacs-directory))
 (with-current-buffer "*scratch*" (fundamental-mode) (auto-fill-mode 1) (visual-line-mode 1) (toggle-word-wrap 1))
 
 ;; Disable native compilation to avoid startup errors
