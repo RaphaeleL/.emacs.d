@@ -6,7 +6,7 @@
 ;; On save hook for many modes
 (dolist (mode '(c-mode c++-mode go-mode rust-mode python-mode simpc-mode
                       markdown-mode text-mode emacs-lisp-mode jenkinsfile-mode
-                      dockerfile-mode makefile-mode rpm-spec-mode))
+                      dockerfile-mode makefile-mode rpm-spec-mode ardo-mode))
   (add-hook (intern (format "%s-hook" mode)) #'lr/on_save))
 
 ;; Minibuffer setup
